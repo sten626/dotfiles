@@ -1,0 +1,68 @@
+#!/bin/bash
+set -euo pipefail
+
+# Clean up all child background processes and state files on exit
+cleanup() {
+  trap - SIGINT SIGTERM EXIT
+  rm -f "$FLAG_FILE"
+  kill 0 2>/dev/null || true
+}
+
+# Temporary file to track tablet mode state across background loops
+FLAG_FILE=$(mktemp "${TMPDIR:-/tmp}/cosmic-tablet-mode.XXXXXX")
+trap cleanup SIGINT SIGTERM EXIT
+
+# 1. Dynamically find internal display
+OUTPUT=$(wlr-randr 2>/dev/null | awk '/^(eDP|LVDS|DSI)/ {print $1; exit}' || true)
+: "${OUTPUT:=eDP-1}"
+
+# 2. Run the auto-rotation loop in the background (only rotates when in tablet mode)
+stdbuf -oL monitor-sensor --accel | while IFS= read -r line; do
+  [ -f "$FLAG_FILE" ] && [ "$(<"$FLAG_FILE")" = "1" ] || continue
+
+  case "$line" in
+    *"Accelerometer orientation changed: normal") wlr-randr --output "$OUTPUT" --transform normal || true ;;
+    *"Accelerometer orientation changed: left-up") wlr-randr --output "$OUTPUT" --transform 90 || true ;;
+    *"Accelerometer orientation changed: bottom-up") wlr-randr --output "$OUTPUT" --transform 180 || true ;;
+    *"Accelerometer orientation changed: right-up") wlr-randr --output "$OUTPUT" --transform 270 || true ;;
+  esac
+done &
+
+# 3. Dynamically discover tablet-mode switch event device via sysfs
+SW_DEV=""
+for sw in /sys/class/input/event*/device/capabilities/sw; do
+  [ -f "$sw" ] || continue
+  val=$(<"$sw")
+  # Bit 1 of SW capability is SW_TABLET_MODE (1 << 1 = 2)
+  if [ -n "$val" ] && (( (16#$val & 2) != 0 )); then
+    ev_dir="${sw%/device/*}"
+    SW_DEV="/dev/input/${ev_dir##*/}"
+    break
+  fi
+done
+
+if [ -n "$SW_DEV" ] && [ -e "$SW_DEV" ]; then
+  # Initialize state to laptop mode (0)
+  echo "0" > "$FLAG_FILE"
+
+  stdbuf -oL libinput debug-events --device "$SW_DEV" | while IFS= read -r line; do
+    case "$line" in
+      *"switch tablet-mode state 1"*)
+        echo "Entered tent/tablet mode"
+        echo "1" > "$FLAG_FILE"
+        ;;
+      *"switch tablet-mode state 0"*)
+        echo "Returned to laptop mode"
+        echo "0" > "$FLAG_FILE"
+        # Reset orientation back to normal when returning to laptop mode
+        wlr-randr --output "$OUTPUT" --transform normal || true
+        ;;
+    esac
+  done &
+else
+  echo "Warning: No tablet-mode switch device found. Defaulting to tablet mode enabled for accelerometer autorotate." >&2
+  echo "1" > "$FLAG_FILE"
+fi
+
+# Wait for background jobs to keep the script running continuously
+wait
