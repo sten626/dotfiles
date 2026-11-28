@@ -33,19 +33,21 @@ else
   tablet_mode=1
 fi
 
-rotate_to() {
-  if (( tablet_mode )); then
-    wlr-randr --output "$OUTPUT" --transform "$1" || true
-  fi
-}
+current_transform="normal"
+applied_transform="normal"
 
 # 3. Merge sensor and libinput streams into a single synchronous event loop
 while IFS= read -r line; do
   case "$line" in
-    SENSOR:*"Accelerometer orientation changed: normal") rotate_to normal ;;
-    SENSOR:*"Accelerometer orientation changed: left-up") rotate_to 90 ;;
-    SENSOR:*"Accelerometer orientation changed: bottom-up") rotate_to 180 ;;
-    SENSOR:*"Accelerometer orientation changed: right-up") rotate_to 270 ;;
+    SENSOR:*"Has accelerometer (orientation: "*|SENSOR:*"Accelerometer orientation changed: "*)
+      echo "$line"
+      case "${line##*: }" in
+        normal|normal\))       current_transform="normal" ;;
+        left-up|left-up\))     current_transform="90" ;;
+        bottom-up|bottom-up\)) current_transform="180" ;;
+        right-up|right-up\))   current_transform="270" ;;
+      esac
+      ;;
     LIBINPUT:*"switch tablet-mode state 1"*)
       echo "Entered tent/tablet mode"
       tablet_mode=1
@@ -53,10 +55,24 @@ while IFS= read -r line; do
     LIBINPUT:*"switch tablet-mode state 0"*)
       echo "Returned to laptop mode"
       tablet_mode=0
-      # Reset orientation back to normal when returning to laptop mode
-      wlr-randr --output "$OUTPUT" --transform normal || true
+      ;;
+    *)
+      echo "$line"
+      continue
       ;;
   esac
+
+  if (( tablet_mode )); then
+    target_transform="$current_transform"
+  else
+    target_transform="normal"
+  fi
+
+  if [ "$target_transform" != "$applied_transform" ]; then
+    if wlr-randr --output "$OUTPUT" --transform "$target_transform"; then
+      applied_transform="$target_transform"
+    fi
+  fi
 done < <(
   stdbuf -oL monitor-sensor --accel | sed -u 's/^/SENSOR:/' &
   if [ -n "$SW_DEV" ] && [ -e "$SW_DEV" ]; then
