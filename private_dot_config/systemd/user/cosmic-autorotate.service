@@ -1,0 +1,18 @@
+[Unit]
+Description=COSMIC tablet-mode accelerometer autorotate
+PartOf=graphical-session.target
+After=graphical-session.target
+Requisite=graphical-session.target
+ConditionPathExists=%h/.local/bin/cosmic-autorotate
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/cosmic-autorotate
+Restart=on-failure
+RestartSec=2
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=cosmic-session.target
+

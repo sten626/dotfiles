@@ -1,0 +1,27 @@
+#!/bin/bash
+
+set -euo pipefail
+
+# unit hash: {{ include "private_dot_config/systemd/user/cosmic-autorotate.service" | sha256sum }}
+# script hash: {{ include "private_dot_local/bin/executable_cosmic-autorotate" | sha256sum }}
+
+if ! command -v systemctl &>/dev/null; then
+  exit 0
+fi
+
+if ! systemctl --user show-environment &>/dev/null; then
+  echo "systemd user session not available; skipping cosmic-autorotate service activation."
+  exit 0
+fi
+
+if ! systemctl --user cat cosmic-session.target &>/dev/null; then
+  exit 0
+fi
+
+systemctl --user daemon-reload
+systemctl --user enable cosmic-autorotate.service
+
+if systemctl --user is-active --quiet cosmic-session.target; then
+  systemctl --user restart cosmic-autorotate.service
+fi
+

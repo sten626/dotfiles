@@ -57,7 +57,6 @@ while IFS= read -r line; do
       tablet_mode=0
       ;;
     *)
-      echo "$line"
       continue
       ;;
   esac
@@ -74,9 +73,18 @@ while IFS= read -r line; do
     fi
   fi
 done < <(
+  pids=()
   stdbuf -oL monitor-sensor --accel | sed -u 's/^/SENSOR:/' &
+  pids+=($!)
   if [ -n "$SW_DEV" ] && [ -e "$SW_DEV" ]; then
     stdbuf -oL libinput debug-events --device "$SW_DEV" | sed -u 's/^/LIBINPUT:/' &
+    pids+=($!)
   fi
-  wait
+  set +e
+  wait -n
+  kill "${pids[@]}" 2>/dev/null || true
+  wait 2>/dev/null || true
 )
+
+echo "Error: sensor or input event stream ended unexpectedly." >&2
+exit 1
