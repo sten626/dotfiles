@@ -2,11 +2,7 @@
 set -euo pipefail
 
 # Clean up all child background processes on exit
-cleanup() {
-  trap - SIGINT SIGTERM EXIT
-  kill 0 2>/dev/null || true
-}
-trap cleanup SIGINT SIGTERM EXIT
+trap 'trap - SIGINT SIGTERM EXIT; kill 0 2>/dev/null || true' SIGINT SIGTERM EXIT
 
 # 1. Dynamically find internal display
 OUTPUT=$(wlr-randr 2>/dev/null | awk '/^(eDP|LVDS|DSI)/ {print $1; exit}' || true)
