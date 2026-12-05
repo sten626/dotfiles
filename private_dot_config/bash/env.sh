@@ -37,4 +37,8 @@ export NVM_DIR="$XDG_CONFIG_HOME/nvm"
 export PNPM_HOME="$XDG_DATA_HOME/pnpm"
 path_prepend "$PNPM_HOME/bin"
 
+# bun
+export BUN_INSTALL="$HOME/.bun"
+path_prepend "$BUN_INSTALL/bin"
+
 export PATH
